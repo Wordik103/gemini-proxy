@@ -36,16 +36,17 @@ function forward(req, body, res, idx) {
   };
 
   const proxy = https.request(options, (proxyRes) => {
-    if ((proxyRes.statusCode === 429 || proxyRes.statusCode === 404) && idx + 1 < MODELS.length) {
+    const isRetryable = [429, 404, 500, 503].includes(proxyRes.statusCode);
+    if (isRetryable && idx + 1 < MODELS.length) {
       let errBody = '';
       proxyRes.on('data', chunk => errBody += chunk);
       proxyRes.on('end', () => {
-        console.log(`Попытка ${idx + 1} (${targetModel}) | URL: ${path.split('?')[0]} | Статус: ${proxyRes.statusCode} | Ответ: ${errBody.replace(/\s+/g, ' ').slice(0, 180)}`);
+        console.log(`Попытка ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode} -> переключаю модель`);
         forward(req, body, res, idx + 1);
       });
       return;
     }
-    console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | URL: ${path.split('?')[0]} | Статус: ${proxyRes.statusCode}`);
+    console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode}`);
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
     proxyRes.pipe(res, { end: true });
   });
