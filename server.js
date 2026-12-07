@@ -25,7 +25,7 @@ function forward(req, body, res, idx) {
     port: 443,
     path: path,
     method: req.method,
-    timeout: 6000,
+    timeout: 3000,
     headers: {
       ...req.headers,
       host: 'generativelanguage.googleapis.com',
@@ -33,37 +33,32 @@ function forward(req, body, res, idx) {
     }
   };
 
-  let retried = false;
-  const retryNext = (reason) => {
-    if (retried) return;
-    retried = true;
-    console.log(`Попытка ${idx + 1} (${targetModel}) сбой (${reason}) -> переключаю`);
-    if (idx + 1 < MODELS.length) {
-      return forward(req, body, res, idx + 1);
-    }
-    if (!res.headersSent) {
-      res.writeHead(502);
-      res.end(reason);
-    }
-  };
-
   const proxy = https.request(options, (proxyRes) => {
     const isRetryable = [429, 404, 500, 503].includes(proxyRes.statusCode);
     if (isRetryable && idx + 1 < MODELS.length) {
       proxyRes.resume();
-      return retryNext(`статус ${proxyRes.statusCode}`);
+      console.log(`Попытка ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode} -> дальше`);
+      return forward(req, body, res, idx + 1);
     }
+    console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode}`);
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
     proxyRes.pipe(res, { end: true });
   });
 
   proxy.on('timeout', () => {
     proxy.destroy();
-    retryNext('timeout');
+    if (idx + 1 < MODELS.length) {
+      return forward(req, body, res, idx + 1);
+    }
+    res.writeHead(504);
+    res.end('Timeout');
   });
 
   proxy.on('error', (err) => {
-    retryNext(err.message);
+    if (!res.headersSent) {
+      res.writeHead(500);
+      res.end(err.message);
+    }
   });
 
   proxy.end(body);
