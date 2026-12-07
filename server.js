@@ -1,7 +1,7 @@
 const http = require('http');
 const https = require('https');
 
-const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-2.5-flash-lite'];
+const MODELS = ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.6-flash-lite', 'gemini-3.5-flash'];
 
 function forward(req, body, res, idx) {
   const path = idx === 0 ? req.url : req.url.replace(/models\/[^:]+/, 'models/' + MODELS[idx]);
