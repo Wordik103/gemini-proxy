@@ -2,12 +2,9 @@ const http = require('http');
 const https = require('https');
 
 const MODELS = [
-  'NATIVE',
-  'gemini-flash-latest',
-  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
-  'gemini-2.0-flash',
-  'gemini-3-flash-preview'
+  'gemini-flash-lite-latest',
+  'NATIVE'
 ];
 
 function forward(req, body, res, idx) {
@@ -28,6 +25,7 @@ function forward(req, body, res, idx) {
     port: 443,
     path: path,
     method: req.method,
+    timeout: 3000,
     headers: {
       ...req.headers,
       host: 'generativelanguage.googleapis.com',
@@ -38,22 +36,29 @@ function forward(req, body, res, idx) {
   const proxy = https.request(options, (proxyRes) => {
     const isRetryable = [429, 404, 500, 503].includes(proxyRes.statusCode);
     if (isRetryable && idx + 1 < MODELS.length) {
-      let errBody = '';
-      proxyRes.on('data', chunk => errBody += chunk);
-      proxyRes.on('end', () => {
-        console.log(`Попытка ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode} -> переключаю модель`);
-        forward(req, body, res, idx + 1);
-      });
-      return;
+      proxyRes.resume();
+      console.log(`Попытка ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode} -> дальше`);
+      return forward(req, body, res, idx + 1);
     }
     console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode}`);
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
     proxyRes.pipe(res, { end: true });
   });
 
+  proxy.on('timeout', () => {
+    proxy.destroy();
+    if (idx + 1 < MODELS.length) {
+      return forward(req, body, res, idx + 1);
+    }
+    res.writeHead(504);
+    res.end('Timeout');
+  });
+
   proxy.on('error', (err) => {
-    res.writeHead(500);
-    res.end(err.message);
+    if (!res.headersSent) {
+      res.writeHead(500);
+      res.end(err.message);
+    }
   });
 
   proxy.end(body);
