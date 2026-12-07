@@ -4,8 +4,28 @@ const https = require('https');
 const MODELS = [
   'gemini-2.5-flash-lite',
   'gemini-flash-lite-latest',
-  'NATIVE'
+  'NATIVE',
+  'gemini-flash-latest'
 ];
+
+function wrapText(str, width = 25) {
+  return str.split('\n').map(line => {
+    if (line.length <= width) return line;
+    const words = line.split(' ');
+    const out = [];
+    let cur = '';
+    for (const w of words) {
+      if ((cur + ' ' + w).trim().length <= width) {
+        cur = (cur + ' ' + w).trim();
+      } else {
+        if (cur) out.push(cur);
+        cur = w.length > width ? w.slice(0, width) : w;
+      }
+    }
+    if (cur) out.push(cur);
+    return out.join('\n');
+  }).join('\n');
+}
 
 function forward(req, body, res, idx) {
   if (req.url === '/' || req.url === '/favicon.ico') {
@@ -25,40 +45,65 @@ function forward(req, body, res, idx) {
     port: 443,
     path: path,
     method: req.method,
-    timeout: 3000,
+    timeout: 7000,
     headers: {
       ...req.headers,
       host: 'generativelanguage.googleapis.com',
+      'accept-encoding': 'identity',
       'content-length': body.length
     }
   };
 
-  const proxy = https.request(options, (proxyRes) => {
-    const isRetryable = [429, 404, 500, 503].includes(proxyRes.statusCode);
-    if (isRetryable && idx + 1 < MODELS.length) {
-      proxyRes.resume();
-      console.log(`Попытка ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode} -> дальше`);
+  let retried = false;
+  const retryNext = (reason) => {
+    if (retried) return;
+    retried = true;
+    console.log(`Попытка ${idx + 1} (${targetModel}) сбой: ${reason}`);
+    if (idx + 1 < MODELS.length) {
       return forward(req, body, res, idx + 1);
     }
-    console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | Статус: ${proxyRes.statusCode}`);
-    res.writeHead(proxyRes.statusCode, proxyRes.headers);
-    proxyRes.pipe(res, { end: true });
+    if (!res.headersSent) {
+      res.writeHead(502);
+      res.end('All models failed: ' + reason);
+    }
+  };
+
+  const proxy = https.request(options, (proxyRes) => {
+    const isRetryable = [429, 404, 500, 502, 503].includes(proxyRes.statusCode);
+    if (isRetryable && idx + 1 < MODELS.length) {
+      proxyRes.resume();
+      return retryNext(`HTTP ${proxyRes.statusCode}`);
+    }
+
+    const chunks = [];
+    proxyRes.on('data', c => chunks.push(c));
+    proxyRes.on('end', () => {
+      let raw = Buffer.concat(chunks).toString('utf8');
+      try {
+        const data = JSON.parse(raw);
+        if (data.candidates?.[0]?.content?.parts) {
+          for (const part of data.candidates[0].content.parts) {
+            if (part.text) part.text = wrapText(part.text, 25);
+          }
+          raw = JSON.stringify(data);
+        }
+      } catch (e) {}
+
+      const headers = { ...proxyRes.headers };
+      delete headers['content-length'];
+      delete headers['content-encoding'];
+      res.writeHead(proxyRes.statusCode, headers);
+      res.end(raw);
+    });
   });
 
   proxy.on('timeout', () => {
     proxy.destroy();
-    if (idx + 1 < MODELS.length) {
-      return forward(req, body, res, idx + 1);
-    }
-    res.writeHead(504);
-    res.end('Timeout');
+    retryNext('timeout');
   });
 
   proxy.on('error', (err) => {
-    if (!res.headersSent) {
-      res.writeHead(500);
-      res.end(err.message);
-    }
+    retryNext(err.message);
   });
 
   proxy.end(body);
@@ -68,4 +113,4 @@ http.createServer((req, res) => {
   const chunks = [];
   req.on('data', c => chunks.push(c));
   req.on('end', () => forward(req, Buffer.concat(chunks), res, 0));
-}).listen(process.env.PORT || 3000);
+}).listen(process.env.PORT || 3000)
