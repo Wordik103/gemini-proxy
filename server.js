@@ -11,6 +11,11 @@ const MODELS = [
 ];
 
 function forward(req, body, res, idx) {
+  if (req.url === '/' || req.url === '/favicon.ico') {
+    res.writeHead(200);
+    return res.end('Proxy is running');
+  }
+
   const targetModel = MODELS[idx];
   const path = targetModel === 'NATIVE'
     ? req.url
@@ -40,7 +45,7 @@ function forward(req, body, res, idx) {
       });
       return;
     }
-    console.log(`УСПЕХ или ФИНАЛ на попытке ${idx + 1} (${targetModel}): статус ${proxyRes.statusCode}`);
+    console.log(`ФИНАЛ на попытке ${idx + 1} (${targetModel}) | URL: ${path.split('?')[0]} | Статус: ${proxyRes.statusCode}`);
     res.writeHead(proxyRes.statusCode, proxyRes.headers);
     proxyRes.pipe(res, { end: true });
   });
