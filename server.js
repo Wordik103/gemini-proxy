@@ -39,14 +39,14 @@ function forward(req, body, res, idx) {
         .replace(/models\/[^:/?]+/, 'models/' + targetModel);
 
   const options = {
-    hostname: 'https://googleapis.com',
+    hostname: 'generativelanguage.googleapis.com',
     port: 443,
     path: path,
     method: req.method,
     timeout: 7000,
     headers: {
       ...req.headers,
-      host: 'https://googleapis.com',
+      host: 'generativelanguage.googleapis.com',
       'accept-encoding': 'identity',
       'content-length': body.length
     }
@@ -111,4 +111,4 @@ http.createServer((req, res) => {
   const chunks = [];
   req.on('data', c => chunks.push(c));
   req.on('end', () => forward(req, Buffer.concat(chunks), res, 0));
-}).listen(process.env.PORT || 3000)
+}).listen(process.env.PORT || 3000);
