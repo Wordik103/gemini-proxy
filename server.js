@@ -8,23 +8,21 @@ const MODELS = [
   'gemini-flash-latest'
 ];
 
-function wrapText(str, width = 19) {
-  return str.split('\n').map(line => {
-    if (line.length <= width) return line;
-    const words = line.split(' ');
-    const out = [];
-    let cur = '';
-    for (const w of words) {
-      if ((cur + ' ' + w).trim().length <= width) {
-        cur = (cur + ' ' + w).trim();
-      } else {
-        if (cur) out.push(cur);
-        cur = w.length > width ? w.slice(0, width) : w;
-      }
+function wrapText(str, width = 14) {
+  const words = str.replace(/\r?\n/g, ' ').split(' ');
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    if (!w) continue;
+    if ((cur + ' ' + w).trim().length <= width) {
+      cur = (cur + ' ' + w).trim();
+    } else {
+      if (cur) lines.push(cur);
+      cur = w.length > width ? w.slice(0, width) : w;
     }
-    if (cur) out.push(cur);
-    return out.join('\n');
-  }).join('\n');
+  }
+  if (cur) lines.push(cur);
+  return lines.join('\n');
 }
 
 function forward(req, body, res, idx) {
@@ -41,14 +39,14 @@ function forward(req, body, res, idx) {
         .replace(/models\/[^:/?]+/, 'models/' + targetModel);
 
   const options = {
-    hostname: 'generativelanguage.googleapis.com',
+    hostname: 'https://googleapis.com',
     port: 443,
     path: path,
     method: req.method,
     timeout: 7000,
     headers: {
       ...req.headers,
-      host: 'generativelanguage.googleapis.com',
+      host: 'https://googleapis.com',
       'accept-encoding': 'identity',
       'content-length': body.length
     }
@@ -83,7 +81,7 @@ function forward(req, body, res, idx) {
         const data = JSON.parse(raw);
         if (data.candidates?.[0]?.content?.parts) {
           for (const part of data.candidates[0].content.parts) {
-            if (part.text) part.text = wrapText(part.text, 19);
+            if (part.text) part.text = wrapText(part.text, 14);
           }
           raw = JSON.stringify(data);
         }
