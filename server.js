@@ -8,7 +8,7 @@ const MODELS = [
   'gemini-flash-latest'
 ];
 
-function wrapText(str, width = 25) {
+function wrapText(str, width = 19) {
   return str.split('\n').map(line => {
     if (line.length <= width) return line;
     const words = line.split(' ');
@@ -83,7 +83,7 @@ function forward(req, body, res, idx) {
         const data = JSON.parse(raw);
         if (data.candidates?.[0]?.content?.parts) {
           for (const part of data.candidates[0].content.parts) {
-            if (part.text) part.text = wrapText(part.text, 25);
+            if (part.text) part.text = wrapText(part.text, 19);
           }
           raw = JSON.stringify(data);
         }
