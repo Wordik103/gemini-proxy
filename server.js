@@ -4,26 +4,8 @@ const https = require('https');
 const MODELS = [
   'gemini-2.5-flash-lite',
   'gemini-flash-lite-latest',
-  'NATIVE',
-  'gemini-flash-latest'
+  'NATIVE'
 ];
-
-function wrapText(str, width = 14) {
-  const words = str.replace(/\r?\n/g, ' ').split(' ');
-  const lines = [];
-  let cur = '';
-  for (const w of words) {
-    if (!w) continue;
-    if ((cur + ' ' + w).trim().length <= width) {
-      cur = (cur + ' ' + w).trim();
-    } else {
-      if (cur) lines.push(cur);
-      cur = w.length > width ? w.slice(0, width) : w;
-    }
-  }
-  if (cur) lines.push(cur);
-  return lines.join('\n');
-}
 
 function forward(req, body, res, idx) {
   if (req.url === '/' || req.url === '/favicon.ico') {
@@ -43,11 +25,10 @@ function forward(req, body, res, idx) {
     port: 443,
     path: path,
     method: req.method,
-    timeout: 7000,
+    timeout: 6000,
     headers: {
       ...req.headers,
       host: 'generativelanguage.googleapis.com',
-      'accept-encoding': 'identity',
       'content-length': body.length
     }
   };
@@ -56,43 +37,24 @@ function forward(req, body, res, idx) {
   const retryNext = (reason) => {
     if (retried) return;
     retried = true;
-    console.log(`Попытка ${idx + 1} (${targetModel}) сбой: ${reason}`);
+    console.log(`Попытка ${idx + 1} (${targetModel}) сбой (${reason}) -> переключаю`);
     if (idx + 1 < MODELS.length) {
       return forward(req, body, res, idx + 1);
     }
     if (!res.headersSent) {
       res.writeHead(502);
-      res.end('All models failed: ' + reason);
+      res.end(reason);
     }
   };
 
   const proxy = https.request(options, (proxyRes) => {
-    const isRetryable = [429, 404, 500, 502, 503].includes(proxyRes.statusCode);
+    const isRetryable = [429, 404, 500, 503].includes(proxyRes.statusCode);
     if (isRetryable && idx + 1 < MODELS.length) {
       proxyRes.resume();
-      return retryNext(`HTTP ${proxyRes.statusCode}`);
+      return retryNext(`статус ${proxyRes.statusCode}`);
     }
-
-    const chunks = [];
-    proxyRes.on('data', c => chunks.push(c));
-    proxyRes.on('end', () => {
-      let raw = Buffer.concat(chunks).toString('utf8');
-      try {
-        const data = JSON.parse(raw);
-        if (data.candidates?.[0]?.content?.parts) {
-          for (const part of data.candidates[0].content.parts) {
-            if (part.text) part.text = wrapText(part.text, 14);
-          }
-          raw = JSON.stringify(data);
-        }
-      } catch (e) {}
-
-      const headers = { ...proxyRes.headers };
-      delete headers['content-length'];
-      delete headers['content-encoding'];
-      res.writeHead(proxyRes.statusCode, headers);
-      res.end(raw);
-    });
+    res.writeHead(proxyRes.statusCode, proxyRes.headers);
+    proxyRes.pipe(res, { end: true });
   });
 
   proxy.on('timeout', () => {
@@ -111,4 +73,4 @@ http.createServer((req, res) => {
   const chunks = [];
   req.on('data', c => chunks.push(c));
   req.on('end', () => forward(req, Buffer.concat(chunks), res, 0));
-}).listen(process.env.PORT || 3000);
+}).listen(process.env.PORT || 3000)
